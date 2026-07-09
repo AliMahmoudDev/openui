@@ -1047,8 +1047,8 @@ importers:
         specifier: latest
         version: 0.2.1(@openuidev/lang-core@packages+lang-core)(@openuidev/react-headless@packages+react-headless)(@openuidev/react-lang@packages+react-lang)(@openuidev/react-ui@packages+react-ui)(@radix-ui/react-tooltip@1.2.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(@tiptap/core@2.27.2(@tiptap/pm@2.27.2))(@tiptap/pm@2.27.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(zod@4.3.6)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.3))
       '@openuidev/thesys-server':
-        specifier: file:~/Desktop/Repositories/genui-sdk/packages/c1-server
-        version: file:../../genui-sdk/packages/c1-server
+        specifier: latest
+        version: 0.1.1
       '@radix-ui/react-accordion':
         specifier: ^1.2.3
         version: 1.2.12(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
@@ -5243,8 +5243,8 @@ packages:
       '@modelcontextprotocol/sdk':
         optional: true
 
-  '@openuidev/thesys-server@file:../../genui-sdk/packages/c1-server':
-    resolution: {directory: ../../genui-sdk/packages/c1-server, type: directory}
+  '@openuidev/thesys-server@0.1.1':
+    resolution: {integrity: sha512-8lPyh01/j7NYKIXO3h/VpDW+dF8Ii/QuwogAmxpVeh33VsPweot5yxqkvw+4TOrsYTXJSGm+DvcGMEzytBKP6A==}
 
   '@openuidev/thesys@0.2.1':
     resolution: {integrity: sha512-alKTBTDNZwyM/kq0mLuVs8lmzzpwTGOUQKAwj7mdUbq7uMPCUb6oPkE83p5qfHP/ctLol2MUlMl0Nlolz1jsfQ==}
@@ -22562,7 +22562,7 @@ snapshots:
     optionalDependencies:
       '@modelcontextprotocol/sdk': 1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6)
 
-  '@openuidev/thesys-server@file:../../genui-sdk/packages/c1-server': {}
+  '@openuidev/thesys-server@0.1.1': {}
 
   '@openuidev/thesys@0.2.1(@openuidev/lang-core@packages+lang-core)(@openuidev/react-headless@packages+react-headless)(@openuidev/react-lang@packages+react-lang)(@openuidev/react-ui@packages+react-ui)(@radix-ui/react-tooltip@1.2.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(@tiptap/core@2.27.2(@tiptap/pm@2.27.2))(@tiptap/pm@2.27.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(zod@4.3.6)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.3))':
     dependencies:
