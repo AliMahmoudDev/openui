@@ -293,7 +293,11 @@ async function resolveCloudEnv(
     console.error(`\n⚠ Could not obtain an API key: ${msg}`);
     console.error(`  Add THESYS_API_KEY to .env later (keys: ${THESYS_KEYS_URL}).\n`);
   }
-  const lines = [`THESYS_API_KEY=${apiKey ?? ""}`, `DEMO_USER_ID=demo-user`];
+  const lines = [
+    `THESYS_API_KEY=${apiKey ?? ""}`,
+    `OPENUI_MODEL=google/gemini-3.1-pro-free`,
+    `DEMO_USER_ID=demo-user`,
+  ];
   return {
     envWritten: apiKey != null,
     envContent: lines.join("\n") + "\n",
@@ -316,7 +320,7 @@ function getStartedMessage(o: {
   const envNote =
     o.template === "openui-cloud"
       ? o.envWritten
-        ? "✅ .env created with your OpenUI Cloud API key + base URL."
+        ? "✅ .env created with your OpenUI Cloud API key and Cloud defaults."
         : `⚠ .env created without a key. Add THESYS_API_KEY=… (get one at ${THESYS_KEYS_URL}).`
       : o.envWritten
         ? "✅ .env created with your API key."

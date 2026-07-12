@@ -165,8 +165,10 @@ function parseLegacyXml(raw: string): { content: string; contextString: string |
 
 // ---------------------------------------------------------------------------
 // Artifact sentinel — the `]]>openui:artifact` member of the inline-sentinel
-// family. Unlike content/context (assistant-message channel), this rides the
-// tool-result channel (function_call_output + response.artifact_call.delta).
+// family. Unlike content/context (assistant-message channel), the settled
+// carrier rides the function_call_output tool-result channel. Live managed
+// artifacts stream through function-call arguments and are parsed by the
+// @openuidev/thesys renderers before that result arrives.
 // Carrier: `]]>openui:artifact <header-json>\n<program>` (header-only on a
 // stripped reload). Byte-mirrors the example renderer's parseArtifact.ts and
 // the backend builder (muse artifact-shared.ts buildArtifactSentinel).

@@ -1,45 +1,48 @@
 import { getBillingCreditsErrorMessage } from "@/lib/billing";
-import { envOr, requiredEnv } from "@/lib/env";
+import { parseCloudChatRequest } from "@/lib/cloud-request";
+import { blockUnauthenticatedProductionDemo, envOr } from "@/lib/env";
 import { DEFAULT_MODEL, resolveRequestedModel } from "@/lib/models";
 import { artifactTool, createResponsesInstructions } from "@openuidev/thesys-server";
 import OpenAI from "openai";
-import type { ResponseInputItem } from "openai/resources/responses/responses";
+
+export const runtime = "nodejs";
 
 /**
  * Generation plane: browser → THIS route → OpenUI Cloud.
  *
  * Calls the hosted Responses API (`POST /v1/embed/responses`) with the stock
  * OpenAI SDK — the endpoint speaks the Responses protocol — and proxies the SSE
- * stream straight to the browser, where `openAIResponsesAdapter` parses it
- * (including the custom `response.artifact_call.delta` events).
+ * stream straight to the browser, where `openAIResponsesAdapter` parses it.
+ * Managed artifacts stream through the tool-call arguments consumed by the
+ * `@openuidev/thesys` artifact renderers and settle as tool results.
  *
  * The artifact tool runs **server-side** inside OpenUI Cloud, so this route is a
  * pure pipe: there is no client-side tool loop. Reads/edits go browser → /v1/*
  * with the fct_ token (see /api/frontend-token + the storage adapter).
  */
 export async function POST(req: Request) {
-  const { threadId, input, model: requestedModel } = (await req.json()) as {
-    threadId?: string;
-    input?: ResponseInputItem[];
-    model?: unknown;
-  };
+  const blocked = blockUnauthenticatedProductionDemo();
+  if (blocked) return blocked;
 
-  if (!threadId) {
-    return Response.json(
-      { error: { message: "threadId is required — create the conversation first" } },
-      { status: 400 },
-    );
+  // Replace the demo guard with host authentication, rate limiting, and a
+  // verified threadId ownership check before enabling this route in production.
+  const request = await parseCloudChatRequest(req);
+  if (!request.ok) {
+    return Response.json({ error: { message: request.message } }, { status: request.status });
   }
-  if (!Array.isArray(input) || input.length === 0) {
+  const { threadId, input, model: requestedModel } = request.value;
+
+  const apiKey = process.env.THESYS_API_KEY;
+  if (!apiKey) {
     return Response.json(
-      { error: { message: "input must be a non-empty ResponseInputItem[]" } },
-      { status: 400 },
+      { error: { message: "THESYS_API_KEY is not configured" } },
+      { status: 500 },
     );
   }
 
   const client = new OpenAI({
     baseURL: "https://api.thesys.dev/v1/embed",
-    apiKey: requiredEnv("THESYS_API_KEY"), // sent as Authorization: Bearer …
+    apiKey,
   });
 
   let stream: AsyncIterable<Record<string, unknown>>;
@@ -70,6 +73,7 @@ export async function POST(req: Request) {
   } catch (err) {
     // The SDK surfaces upstream HTTP errors (e.g. 403) as APIError.
     const e = err as { status?: number; error?: unknown; message?: string };
+    console.error("[api/chat] Cloud request failed", e.status, e.message);
     if (isRateLimitError(e)) {
       return Response.json(
         {
@@ -80,8 +84,8 @@ export async function POST(req: Request) {
     }
 
     return Response.json(
-      { error: e.error ?? { message: e.message ?? "upstream error" } },
-      { status: e.status ?? 502 },
+      { error: { message: "Cloud request failed" } },
+      { status: 502 },
     );
   }
 
@@ -94,13 +98,20 @@ export async function POST(req: Request) {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
         }
       } catch (err) {
-        const message = isRateLimitError(err)
-          ? getBillingCreditsErrorMessage()
-          : err instanceof Error
+        const detail =
+          err instanceof Error
             ? err.message
-            : String(err);
+            : typeof err === "string"
+              ? err
+              : "Unknown Cloud stream error";
+        console.error("[api/chat] Cloud stream failed", detail);
+        const clientMessage = isRateLimitError(err)
+          ? getBillingCreditsErrorMessage()
+          : "Cloud stream failed";
         controller.enqueue(
-          encoder.encode(`data: ${JSON.stringify({ type: "error", message })}\n\n`),
+          encoder.encode(
+            `data: ${JSON.stringify({ type: "error", message: clientMessage })}\n\n`,
+          ),
         );
       } finally {
         controller.close();

@@ -43,9 +43,21 @@ The CLI will prompt you to sign in to Thesys and create an API key in your brows
 
 ```bash
 THESYS_API_KEY=sk-th-your-key-here
+OPENUI_MODEL=google/gemini-3.1-pro-free
 ```
 
 The scaffold's `/api/chat` route proxies to Cloud with this key, so it stays on the server. Cloud manages conversation history, artifacts, and built-in tools, so there's no database or renderers to run. See [OpenUI Cloud](/docs/agent/getting-started/openui-cloud).
+
+The generated `DEMO_USER_ID=demo-user` is only a local fallback. The starter has
+no application auth, so both Cloud API routes return `503` in production until
+you replace its fail-closed demo guard. Derive the frontend token's `user_id`
+from your authenticated server-side session so each user receives an isolated
+Cloud data scope.
+
+Authenticate and rate-limit both routes independently, and authorize the
+browser-supplied `threadId` before `/api/chat` proxies with the server key. Use a
+host-owned mapping or verify membership in the same user's frontend-token-scoped
+Cloud conversation list; there is no stock `canAccessConversation` helper.
 
   </Tab>
   <Tab value="Self-hosted">

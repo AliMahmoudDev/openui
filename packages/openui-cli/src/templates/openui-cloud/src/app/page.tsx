@@ -1,9 +1,14 @@
+"use client";
+
 import "@openuidev/react-ui/components.css";
 import "@openuidev/thesys/styles.css";
 
-import { CloudChat } from "@/components/cloud-chat";
+import dynamic from "next/dynamic";
 
-export const dynamic = "force-dynamic";
+const CloudChat = dynamic(
+  () => import("@/components/cloud-chat").then((module) => module.CloudChat),
+  { ssr: false },
+);
 
 export default function Page() {
   return <CloudChat />;

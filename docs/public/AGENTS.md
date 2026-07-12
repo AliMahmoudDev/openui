@@ -24,12 +24,17 @@ Everything imports from `@openuidev/react-ui`. Read the Rules first.
   own `/api/chat` route, which proxies to Cloud with `THESYS_API_KEY`. `storage`
   is `useOpenuiCloudStorage({ token: "/api/frontend-token" })`. `THESYS_API_KEY`
   is server-side only, never in the browser.
+- **Authenticate and rate-limit both Cloud routes independently.** Page/layout
+  auth does not protect API routes. Treat `threadId` as untrusted and authorize
+  the conversation for the current user before proxying with the server key.
 - **On Cloud, send only the latest message.** The Responses API replays history
   from the conversation: `input: openAIConversationMessageFormat.toApi(messages.slice(-1))`.
 - **For Cloud, the component set, storage hook, and artifacts come from
   `@openuidev/thesys`** (`chatLibrary`, `useOpenuiCloudStorage`,
-  `artifactRenderers`, `artifactCategories`); the server route uses
-  `@openuidev/thesys-server` (`artifactTool`, `createResponsesInstructions`).
+  `presentationArtifactRenderer`, `reportArtifactRenderer`); group the managed
+  renderers with `defineArtifactCategories(...)` from `@openuidev/react-ui`.
+  The server route uses `@openuidev/thesys-server` (`artifactTool`,
+  `createResponsesInstructions`).
 - **Send a message programmatically** with `useThread`:
   `const send = useThread((s) => s.processMessage); send({ role: "user", content })`.
 - **An artifact `parser` must tolerate partial data.** While streaming, `args` is
@@ -41,41 +46,62 @@ Everything imports from `@openuidev/react-ui`. Read the Rules first.
   `@openuidev/react-ui` (including `useNav`).
 - **Import the CSS once.** `@openuidev/react-ui/components.css`, plus
   `@openuidev/thesys/styles.css` on Cloud.
+- **In Next.js, load the Cloud UI with `dynamic(..., { ssr: false })`.** Keep
+  `@openuidev/thesys` imports in that separate client module. `"use client"`
+  alone does not prevent server prerendering.
 
 ## Install
 
 ```bash
-npm install @openuidev/react-ui
+npm install @openuidev/lang-core @openuidev/react-headless @openuidev/react-lang @openuidev/react-ui zod "zustand@^4.5.5"
 # OpenUI Cloud also:
 npm install @openuidev/thesys @openuidev/thesys-server
-# Authoring your own GenUI components:
-npm install @openuidev/react-lang zod
 # The `openui generate` CLI (build-time system-prompt generation):
 npm install -D @openuidev/cli
 ```
 
 ## Quickstart: OpenUI Cloud
 
-Three files: the client mount, a generation proxy, and a token mint.
+Four files: a client-only mount, the Cloud UI, a generation proxy, and a token
+mint.
 
 ```tsx
 // app/page.tsx
+"use client";
+
+import dynamic from "next/dynamic";
+
+const CloudAgent = dynamic(() => import("./cloud-agent"), { ssr: false });
+
+export default function Page() {
+  return <CloudAgent />;
+}
+```
+
+```tsx
+// app/cloud-agent.tsx
 "use client";
 import "@openuidev/react-ui/components.css";
 import "@openuidev/thesys/styles.css";
 
 import {
   AgentInterface,
+  defineArtifactCategories,
   openAIConversationMessageFormat,
   openAIResponsesAdapter,
   type ChatLLM,
 } from "@openuidev/react-ui";
 import {
   chatLibrary,
+  presentationArtifactRenderer,
+  reportArtifactRenderer,
   useOpenuiCloudStorage,
-  artifactRenderers,
-  artifactCategories,
 } from "@openuidev/thesys";
+
+const artifacts = defineArtifactCategories([
+  { name: "Presentations", renderers: [presentationArtifactRenderer] },
+  { name: "Reports", renderers: [reportArtifactRenderer] },
+]);
 
 const llm: ChatLLM = {
   // Cloud replays history from the conversation, so send only the latest message.
@@ -103,8 +129,7 @@ export default function App() {
       llm={llm}
       storage={storage}
       componentLibrary={chatLibrary}
-      artifactRenderers={artifactRenderers}
-      artifactCategories={artifactCategories}
+      {...artifacts}
       agentName="My Agent"
     />
   );
@@ -112,11 +137,126 @@ export default function App() {
 ```
 
 ```ts
+// lib/openui-cloud-demo-guard.server.ts
+// The abbreviated quickstart below is local-only until host auth is integrated.
+export function blockUnauthenticatedProductionDemo(): Response | null {
+  if (process.env.NODE_ENV !== "production") return null;
+  return Response.json(
+    {
+      error: {
+        message:
+          "This unauthenticated OpenUI Cloud demo is disabled in production. Integrate host authentication and conversation authorization first.",
+      },
+    },
+    { status: 503, headers: { "Cache-Control": "no-store" } },
+  );
+}
+```
+
+```ts
+// lib/cloud-request.server.ts
+const MAX_BODY_BYTES = 64 * 1024;
+const MAX_MESSAGE_BYTES = 32 * 1024;
+
+type ChatRequestResult =
+  | {
+      ok: true;
+      value: {
+        threadId: string;
+        input: Array<{ type: "message"; role: "user"; content: string }>;
+      };
+    }
+  | { ok: false; status: 400 | 413 | 415; message: string };
+
+export async function parseCloudChatRequest(req: Request): Promise<ChatRequestResult> {
+  const contentType = req.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+  if (contentType !== "application/json") {
+    return { ok: false, status: 415, message: "Content-Type must be application/json" };
+  }
+
+  const reader = req.body?.getReader();
+  if (!reader) return { ok: false, status: 400, message: "Request body is required" };
+
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let raw = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_BODY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false, status: 413, message: "Request body is too large" };
+      }
+      raw += decoder.decode(value, { stream: true });
+    }
+    raw += decoder.decode();
+  } catch {
+    return { ok: false, status: 400, message: "Unable to read request body" };
+  }
+
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return { ok: false, status: 400, message: "Request body must be valid JSON" };
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return { ok: false, status: 400, message: "Request body must be an object" };
+  }
+
+  const { threadId, input } = body as { threadId?: unknown; input?: unknown };
+  const message = Array.isArray(input) && input.length === 1 ? input[0] : null;
+  if (
+    typeof threadId !== "string" ||
+    threadId.length === 0 ||
+    threadId.length > 256 ||
+    typeof message !== "object" ||
+    message === null ||
+    Array.isArray(message)
+  ) {
+    return { ok: false, status: 400, message: "Invalid chat request" };
+  }
+
+  const item = message as { type?: unknown; role?: unknown; content?: unknown };
+  if (
+    item.type !== "message" ||
+    item.role !== "user" ||
+    typeof item.content !== "string" ||
+    item.content.trim() === "" ||
+    new TextEncoder().encode(item.content).byteLength > MAX_MESSAGE_BYTES
+  ) {
+    return { ok: false, status: 400, message: "Invalid chat request" };
+  }
+
+  return {
+    ok: true,
+    value: {
+      threadId,
+      input: [{ type: "message", role: "user", content: item.content }],
+    },
+  };
+}
+```
+
+```ts
 // app/api/chat/route.ts: proxies to OpenUI Cloud. THESYS_API_KEY stays server-side.
+import { parseCloudChatRequest } from "@/lib/cloud-request.server";
+import { blockUnauthenticatedProductionDemo } from "@/lib/openui-cloud-demo-guard.server";
 import { artifactTool, createResponsesInstructions } from "@openuidev/thesys-server";
 
 export async function POST(req: Request) {
-  const { threadId, input } = await req.json();
+  const blocked = blockUnauthenticatedProductionDemo();
+  if (blocked) return blocked;
+
+  // Replace the guard with host auth + rate limiting and verify that threadId
+  // belongs to the same user id used by the frontend-token route.
+  const request = await parseCloudChatRequest(req);
+  if (!request.ok) {
+    return Response.json({ error: { message: request.message } }, { status: request.status });
+  }
+  const { threadId, input } = request.value;
   const upstream = await fetch("https://api.thesys.dev/v1/embed/responses", {
     method: "POST",
     headers: {
@@ -124,16 +264,20 @@ export async function POST(req: Request) {
       Authorization: `Bearer ${process.env.THESYS_API_KEY}`,
     },
     body: JSON.stringify({
-      model: "openai/gpt-5",
+      model: process.env.OPENUI_MODEL ?? "google/gemini-3.1-pro-free",
       conversation: threadId, // Cloud stores and replays the conversation
       input,
       stream: true,
       store: true,
-      tools: [artifactTool()], // managed slides/report tool
+      tools: [artifactTool({ artifacts: ["slides", "report"] })],
       instructions: createResponsesInstructions(),
     }),
     signal: req.signal, // forward browser aborts (stop button)
   });
+  if (!upstream.ok) {
+    console.error("[api/chat] Cloud request failed", upstream.status);
+    return Response.json({ error: { message: "Cloud request failed" } }, { status: 502 });
+  }
   // Pipe the SSE stream straight through.
   return new Response(upstream.body, {
     headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform" },
@@ -143,7 +287,12 @@ export async function POST(req: Request) {
 
 ```ts
 // app/api/frontend-token/route.ts: mints a short-lived browser token for storage reads.
+import { blockUnauthenticatedProductionDemo } from "@/lib/openui-cloud-demo-guard.server";
+
 export async function POST() {
+  const blocked = blockUnauthenticatedProductionDemo();
+  if (blocked) return blocked;
+
   const res = await fetch("https://api.thesys.dev/v1/frontend-tokens", {
     method: "POST",
     headers: {
@@ -151,16 +300,34 @@ export async function POST() {
       Authorization: `Bearer ${process.env.THESYS_API_KEY}`,
     },
     body: JSON.stringify({ user_id: "<your end-user id, from your own auth>" }),
+    cache: "no-store",
   });
   const { token, expires_at } = await res.json();
-  return Response.json({ token, expires_at });
+  return Response.json(
+    { token, expires_at },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }
 ```
 
 ```bash
 # .env.local
 THESYS_API_KEY=sk-th-your-key   # server-side only
+OPENUI_MODEL=google/gemini-3.1-pro-free  # provider/model form
 ```
+
+The generated scaffold is an unauthenticated local demo, so both Cloud API routes
+return `503` in production until its fail-closed guard is replaced. The token
+route must derive `user_id` from the host application's authenticated server-side
+session; every user assigned the same id shares one Cloud data scope.
+Authenticate and rate-limit the generation proxy independently. Treat `threadId`
+as untrusted and verify it through a host-owned mapping or the same user's
+frontend-token-scoped `GET /v1/conversations` list before using the server key.
+There is no stock `canAccessConversation` helper. If neither verified path is
+available for the installed version, keep generation disabled in production.
+Set a request-body limit and reconstruct a single bounded user-message item on
+the server; never forward an arbitrary browser-supplied Responses input union.
+Log detailed Cloud failures on the server and return generic client errors.
 
 ## Quickstart: self-hosted
 
@@ -221,9 +388,11 @@ client's `isRunning` flips back to `false` only on close).
 ## `<AgentInterface>` props
 
 Required:
+
 - `llm: ChatLLM`: produces replies.
 
 Common:
+
 - `storage?: ChatStorage`: persistence (in-memory default, wiped on reload).
 - `componentLibrary?: Library`: turns on generative UI.
 - `artifactRenderers?: ArtifactRendererConfig[]`: custom artifact renderers.
@@ -233,6 +402,7 @@ Common:
 - `starters?: ConversationStarterProps[]`, `starterVariant?: "short" | "long"`.
 
 Routing and scroll:
+
 - `path?` / `defaultPath?` / `onNavigate?`: pass `onNavigate` for controlled nav.
 - `scrollVariant?: "always" | "user-message-anchor"` (default `user-message-anchor`).
 - `scrollOnLoad?: boolean` (default `true`).
@@ -256,13 +426,13 @@ fetchLLM({ url, streamAdapter, messageFormat?, headers?, fetch? }): ChatLLM;
 
 Stream adapters (all factories, call with `()`) and the message format each pairs with:
 
-| Adapter | Wire format | Message format |
-|---|---|---|
-| `agUIAdapter()` | AG-UI SSE (see AG-UI events) | `identityMessageFormat` (default) |
-| `openAIAdapter()` | OpenAI Chat Completions SSE | `openAIMessageFormat` |
-| `openAIReadableStreamAdapter()` | OpenAI SDK `toReadableStream()` NDJSON | `openAIMessageFormat` |
-| `openAIResponsesAdapter()` | OpenAI Responses SSE | `openAIConversationMessageFormat` |
-| `langGraphAdapter(opts?)` | LangGraph named SSE | `langGraphMessageFormat` |
+| Adapter                         | Wire format                            | Message format                    |
+| ------------------------------- | -------------------------------------- | --------------------------------- |
+| `agUIAdapter()`                 | AG-UI SSE (see AG-UI events)           | `identityMessageFormat` (default) |
+| `openAIAdapter()`               | OpenAI Chat Completions SSE            | `openAIMessageFormat`             |
+| `openAIReadableStreamAdapter()` | OpenAI SDK `toReadableStream()` NDJSON | `openAIMessageFormat`             |
+| `openAIResponsesAdapter()`      | OpenAI Responses SSE                   | `openAIConversationMessageFormat` |
+| `langGraphAdapter(opts?)`       | LangGraph named SSE                    | `langGraphMessageFormat`          |
 
 A `MessageFormat` is `{ toApi(messages): unknown; fromApi(data): Message[] }`.
 `toApi` shapes outgoing messages for your provider; `fromApi` parses stored
@@ -274,7 +444,10 @@ messages back. `identityMessageFormat` passes `Message[]` through unchanged.
 `artifact` channel.
 
 ```ts
-interface ChatStorage { thread: ThreadStorage; artifact?: ArtifactStorage; }
+interface ChatStorage {
+  thread: ThreadStorage;
+  artifact?: ArtifactStorage;
+}
 
 interface ThreadStorage {
   listThreads(cursor?: string): Promise<{ threads: Thread[]; nextCursor?: string }>;
@@ -309,13 +482,13 @@ type Message =
 `restStorage({ baseUrl, messageFormat?, headers?, fetch? })` implements the
 `thread` channel against this fixed REST contract (no `artifact` channel):
 
-| Operation | Method + path | Body | Returns |
-|---|---|---|---|
-| List threads | `GET {baseUrl}/get` (`?cursor=` to paginate) | none | `{ threads, nextCursor? }` |
-| Create thread | `POST {baseUrl}/create` | `{ messages: [...] }` (first user message) | the new `Thread` |
-| Get messages | `GET {baseUrl}/get/{threadId}` | none | `Message[]` |
-| Update thread | `PATCH {baseUrl}/update/{threadId}` | the full `Thread` | the updated `Thread` |
-| Delete thread | `DELETE {baseUrl}/delete/{threadId}` | none | nothing |
+| Operation     | Method + path                                | Body                                       | Returns                    |
+| ------------- | -------------------------------------------- | ------------------------------------------ | -------------------------- |
+| List threads  | `GET {baseUrl}/get` (`?cursor=` to paginate) | none                                       | `{ threads, nextCursor? }` |
+| Create thread | `POST {baseUrl}/create`                      | `{ messages: [...] }` (first user message) | the new `Thread`           |
+| Get messages  | `GET {baseUrl}/get/{threadId}`               | none                                       | `Message[]`                |
+| Update thread | `PATCH {baseUrl}/update/{threadId}`          | the full `Thread`                          | the updated `Thread`       |
+| Delete thread | `DELETE {baseUrl}/delete/{threadId}`         | none                                       | nothing                    |
 
 `restStorage` applies `messageFormat` to the `/create` body (`toApi`) and the
 `/get/{id}` response (`fromApi`), so it can match a backend that stores a
@@ -442,12 +615,13 @@ takes `PromptOptions`:
 interface PromptOptions {
   preamble?: string;
   additionalRules?: string[];
-  examples?: string[];          // static/layout patterns
-  toolExamples?: string[];      // shown when tools present
+  examples?: string[]; // static/layout patterns
+  toolExamples?: string[]; // shown when tools present
   tools?: (string | ToolSpec)[];
-  editMode?: boolean; inlineMode?: boolean;
-  toolCalls?: boolean;          // default true when tools provided
-  bindings?: boolean;           // $variables/@Set/@Reset; default true if toolCalls
+  editMode?: boolean;
+  inlineMode?: boolean;
+  toolCalls?: boolean; // default true when tools provided
+  bindings?: boolean; // $variables/@Set/@Reset; default true if toolCalls
 }
 ```
 
@@ -499,6 +673,7 @@ const reportRenderer = defineArtifactRenderer({
 ```
 
 Parser contract (two paths, same renderer):
+
 - **Tool-call path:** `{ args, response }` exactly as the backend emitted them.
   `args` is a partial JSON string while the LLM streams; `response` is `null`
   until the tool result arrives (`isStreaming` is `true` until then). The SDK does
@@ -544,17 +719,18 @@ const artifacts = defineArtifactCategories([
 ```
 
 On OpenUI Cloud, the agent produces **slides and reports** with no renderer to
-write: the managed `artifactTool()` (server) plus `artifactRenderers` /
-`artifactCategories` from `@openuidev/thesys` (client) cover them. To add your own
-artifact types on Cloud, compose: pass your custom renderers and categories
-alongside the managed ones (`artifactRenderers={[...artifactRenderers, myRenderer]}`,
-`artifactCategories={[...artifactCategories, ...myCategories]}`); a custom
-`componentLibrary` works the same way (all just `<AgentInterface>` props). The
-renderer side is reliable on Cloud. The tool that *produces* a custom artifact's
-content, though, is only fully worked in the self-hosted loop above: the managed
-`artifactTool()` generates slides/reports inside Cloud, but running your own
-artifact-producing tool on Cloud (catching its streamed call and returning the
-content into the conversation) is an advanced, less-trodden path.
+write: use `artifactTool({ artifacts: ["slides", "report"] })` on the server and
+group `presentationArtifactRenderer` / `reportArtifactRenderer` from
+`@openuidev/thesys` with `defineArtifactCategories(...)` on the client. To add
+your own artifact types on Cloud, compose your renderer groups with the managed
+groups before passing the resulting props to `<AgentInterface>`. A custom
+`componentLibrary` is also a client prop, but verify that the Cloud server
+instructions include its component signatures; client-side composition alone
+does not teach the model a custom library. The renderer side is reliable on
+Cloud. The tool that _produces_ custom artifact content is only fully worked in
+the self-hosted loop above: managed `artifactTool()` generates slides/reports
+inside Cloud, while running an app-owned artifact tool through the Cloud
+Responses continuation flow is an advanced, less-trodden path.
 
 ## Tools
 
@@ -602,8 +778,14 @@ export async function POST(req: Request) {
     const msg = res.choices[0].message;
     if (!msg.tool_calls?.length) {
       // No more tool calls: stream the final answer back to the client.
-      const final = await openai.chat.completions.create({ model: "gpt-5", messages: convo, stream: true });
-      return new Response(final.toReadableStream(), { headers: { "Content-Type": "application/x-ndjson" } });
+      const final = await openai.chat.completions.create({
+        model: "gpt-5",
+        messages: convo,
+        stream: true,
+      });
+      return new Response(final.toReadableStream(), {
+        headers: { "Content-Type": "application/x-ndjson" },
+      });
     }
     convo.push(msg);
     for (const call of msg.tool_calls) {
@@ -641,7 +823,9 @@ Primitives: `SidebarItem`, `SidebarContent`, `SidebarSeparator`, `NewChatButton`
   <AgentInterface.Sidebar>
     <AgentInterface.SidebarHeader agentName="Acme" />
     <AgentInterface.NewChatButton />
-    <AgentInterface.SidebarItem icon={<HomeIcon />} path="/home">Home</AgentInterface.SidebarItem>
+    <AgentInterface.SidebarItem icon={<HomeIcon />} path="/home">
+      Home
+    </AgentInterface.SidebarItem>
     <AgentInterface.SidebarSeparator />
     <AgentInterface.ThreadList />
   </AgentInterface.Sidebar>
@@ -675,7 +859,7 @@ Primitives: `SidebarItem`, `SidebarContent`, `SidebarSeparator`, `NewChatButton`
   llm={llm}
   starters={[{ displayText: "Summarize", prompt: "Summarize my latest report.", icon: <Bulb /> }]}
   starterVariant="long" // "short" pills | "long" vertical list
-/>;
+/>
 ```
 
 Each starter is `{ displayText, prompt, icon? }`. Clicking one sends `prompt` as a
@@ -687,7 +871,10 @@ user message. Starters set on `AgentInterface` flow into Welcome and Composer; p
 ```tsx
 import { AgentInterface, type AssistantMessage } from "@openuidev/react-ui";
 
-function CustomAssistantMessage({ message, isStreaming }: {
+function CustomAssistantMessage({
+  message,
+  isStreaming,
+}: {
   message: AssistantMessage;
   isStreaming: boolean;
 }) {
@@ -707,19 +894,19 @@ All import from `@openuidev/react-ui`. Call only inside `<AgentInterface>` (a
 renderer's `preview`/`actual`, slot children, message components, and `Route`
 children are all inside the tree).
 
-| Hook | Returns |
-|---|---|
-| `useNav()` | `{ path: string \| undefined; navigate(next): void }` |
-| `useThread(selector?)` | `{ messages, isRunning, isLoadingMessages, threadError, executingToolCallIds, processMessage, appendMessages, updateMessage, setMessages, deleteMessage, cancelMessage }` |
-| `useThreadList(selector?)` | `{ threads, isLoadingThreads, selectedThreadId, hasMoreThreads, loadThreads, loadMoreThreads, switchToNewThread, createThread, selectThread, updateThread, deleteThread }` |
-| `useMessage()` | `{ message: Message }` |
-| `useArtifactList(filter?)` | per-thread artifact registry, optionally filtered by `type` |
-| `useArtifactRenderer(toolName)` | the matched `ArtifactRendererConfig` or `null` |
-| `useArtifactRendererRegistry()` | `{ byToolName, byType } \| null` (escape hatch) |
-| `useArtifactStorage()` | the `ArtifactStorage` adapter or `null` |
-| `useArtifactCategories()` | `ArtifactCategory[]` |
-| `useDetailedView(viewId)` / `useActiveDetailedView()` | the detailed-view (side panel) system |
-| `useToolActivities(message, allMessages)` | `ToolActivity[]` for a message |
+| Hook                                                  | Returns                                                                                                                                                                    |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useNav()`                                            | `{ path: string \| undefined; navigate(next): void }`                                                                                                                      |
+| `useThread(selector?)`                                | `{ messages, isRunning, isLoadingMessages, threadError, executingToolCallIds, processMessage, appendMessages, updateMessage, setMessages, deleteMessage, cancelMessage }`  |
+| `useThreadList(selector?)`                            | `{ threads, isLoadingThreads, selectedThreadId, hasMoreThreads, loadThreads, loadMoreThreads, switchToNewThread, createThread, selectThread, updateThread, deleteThread }` |
+| `useMessage()`                                        | `{ message: Message }`                                                                                                                                                     |
+| `useArtifactList(filter?)`                            | per-thread artifact registry, optionally filtered by `type`                                                                                                                |
+| `useArtifactRenderer(toolName)`                       | the matched `ArtifactRendererConfig` or `null`                                                                                                                             |
+| `useArtifactRendererRegistry()`                       | `{ byToolName, byType } \| null` (escape hatch)                                                                                                                            |
+| `useArtifactStorage()`                                | the `ArtifactStorage` adapter or `null`                                                                                                                                    |
+| `useArtifactCategories()`                             | `ArtifactCategory[]`                                                                                                                                                       |
+| `useDetailedView(viewId)` / `useActiveDetailedView()` | the detailed-view (side panel) system                                                                                                                                      |
+| `useToolActivities(message, allMessages)`             | `ToolActivity[]` for a message                                                                                                                                             |
 
 `useThread` and `useThreadList` are selector hooks: pass a function that picks a
 slice; the component re-renders only when that slice changes. Send a message:

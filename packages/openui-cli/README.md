@@ -85,13 +85,18 @@ What it does:
 #### Template-specific `.env`
 
 - **OpenUI Chat** — prompts for your OpenAI API key and writes `OPENAI_API_KEY` to `.env` (interactive mode only). Leave blank to skip.
-- **OpenUI Cloud** — obtains an OpenUI Cloud API key and writes `THESYS_API_KEY` plus `DEMO_USER_ID=demo-user` to `.env`. The key is resolved by, in order:
+- **OpenUI Cloud** — obtains an OpenUI Cloud API key and writes `THESYS_API_KEY`, `OPENUI_MODEL=google/gemini-3.1-pro-free`, and `DEMO_USER_ID=demo-user` to `.env`. The key is resolved by, in order:
+
   - `--api-key <key>` if provided
   - the `--auth` method, otherwise an interactive prompt offering:
     - `oauth` — sign in with Thesys in the browser and mint a key for your org
     - `manual` — paste an existing key
     - `skip` — leave `THESYS_API_KEY` empty and add it later (get one at <https://console.thesys.dev/keys>)
-  - in non-interactive mode without `--api-key`, the cloud template fails because a key is required
+  - in non-interactive mode without `--api-key` or explicit `--auth skip`, key resolution warns and the scaffold continues with an empty `THESYS_API_KEY`; use `--auth skip` to choose that behavior intentionally
+
+  The generated Cloud routes are an unauthenticated local demo and return `503`
+  in production until the application replaces the demo guard with real auth,
+  rate limiting, and conversation authorization.
 
 Examples:
 

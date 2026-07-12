@@ -21,33 +21,58 @@ OpenUI Cloud is the managed backend for Agent Interface. It is built on the open
 
 ## Connect
 
-`AgentInterface` connects to Cloud through two props, both wired by the scaffold (or by hand, following the `openui-cloud` example in the repo):
+`AgentInterface` connects to Cloud through two props, both wired by the scaffold
+(or by hand, following the `packages/openui-cli/src/templates/openui-cloud`
+template in the repo):
 
 - **`llm`** points at a thin `/api/chat` route in your app that proxies to Cloud's Responses endpoint. Your `THESYS_API_KEY` stays on that route and never reaches the browser. On the client it uses `openAIResponsesAdapter()` with `openAIConversationMessageFormat`.
 - **`storage`** is `useOpenuiCloudStorage()` from `@openuidev/thesys`. It reads conversations and artifacts from Cloud directly, authenticated by a short-lived frontend token your app mints from a `/api/frontend-token` route (so the server key never reaches the browser).
 
-The component set (`chatLibrary`), artifact renderers, and categories also come from `@openuidev/thesys`.
+In Next.js, keep the Cloud UI and its `@openuidev/thesys` imports in a separate
+client component, then load it with `dynamic(..., { ssr: false })`. The
+`"use client"` directive alone does not prevent Next.js from prerendering the
+module.
+
+The component set (`chatLibrary`) and the managed
+`presentationArtifactRenderer` / `reportArtifactRenderer` come from
+`@openuidev/thesys`. Group those renderers with
+`defineArtifactCategories(...)` from `@openuidev/react-ui`, as the current
+`openui-cloud` template does.
 
 Add your server-side key:
 
 ```bash
 THESYS_API_KEY=sk-th-your-key
+OPENUI_MODEL=google/gemini-3.1-pro-free
 ```
+
+`OPENUI_MODEL` uses `provider/model` form. The scaffold also sets
+`DEMO_USER_ID=demo-user` for local use. Because the starter has no application
+auth, both generated Cloud API routes return `503` in production until you
+replace its fail-closed demo guard.
+
+Authenticate and rate-limit both routes independently. Make the
+`/api/frontend-token` route derive `user_id` from your authenticated server-side
+session; users who share an id also share the same Cloud data scope. Treat
+`/api/chat`'s `threadId` as untrusted and verify it through a host-owned mapping
+or the same user's frontend-token-scoped Cloud conversation list before the
+route uses the server key. There is no stock `canAccessConversation` helper to
+leave as a placeholder.
 
 Generate a key in the [Thesys console](https://console.thesys.dev/keys). See [Quickstart](/docs/agent/getting-started/quickstart) to scaffold a Cloud app.
 
 ## OpenUI vs OpenUI Cloud
 
-| | OpenUI (open source) | OpenUI Cloud |
-|---|---|---|
-| Generative UI rendering | ✓ | ✓ |
-| Streaming and progressive rendering | ✓ | ✓ |
-| Production-grade components | Basic | Optimized, cross-browser tested |
-| Prebuilt report and presentation artifacts | ✗ | ✓ |
-| Theming and white-labeling | ✗ | ✓ |
-| Error detection and correction | ✗ | ✓ |
-| Cross-model consistency | ✗ | ✓ |
-| Fallbacks, versioning, observability | ✗ | ✓ |
+|                                            | OpenUI (open source) | OpenUI Cloud                    |
+| ------------------------------------------ | -------------------- | ------------------------------- |
+| Generative UI rendering                    | ✓                    | ✓                               |
+| Streaming and progressive rendering        | ✓                    | ✓                               |
+| Production-grade components                | Basic                | Optimized, cross-browser tested |
+| Prebuilt report and presentation artifacts | ✗                    | ✓                               |
+| Theming and white-labeling                 | ✗                    | ✓                               |
+| Error detection and correction             | ✗                    | ✓                               |
+| Cross-model consistency                    | ✗                    | ✓                               |
+| Fallbacks, versioning, observability       | ✗                    | ✓                               |
 
 ## Roadmap
 
