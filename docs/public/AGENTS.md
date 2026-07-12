@@ -53,17 +53,19 @@ Everything imports from `@openuidev/react-ui`. Read the Rules first.
 ## Install
 
 ```bash
-npm install @openuidev/lang-core @openuidev/react-headless @openuidev/react-lang @openuidev/react-ui zod "zustand@^4.5.5"
+npm install @openuidev/react-ui
 # OpenUI Cloud also:
 npm install @openuidev/thesys @openuidev/thesys-server
+# Authoring your own GenUI components:
+npm install @openuidev/react-lang zod
 # The `openui generate` CLI (build-time system-prompt generation):
 npm install -D @openuidev/cli
 ```
 
 ## Quickstart: OpenUI Cloud
 
-Four files: a client-only mount, the Cloud UI, a generation proxy, and a token
-mint.
+Six files: a client-only mount, the Cloud UI, two server-side safety helpers, a
+generation proxy, and a token mint.
 
 ```tsx
 // app/page.tsx
@@ -388,11 +390,9 @@ client's `isRunning` flips back to `false` only on close).
 ## `<AgentInterface>` props
 
 Required:
-
 - `llm: ChatLLM`: produces replies.
 
 Common:
-
 - `storage?: ChatStorage`: persistence (in-memory default, wiped on reload).
 - `componentLibrary?: Library`: turns on generative UI.
 - `artifactRenderers?: ArtifactRendererConfig[]`: custom artifact renderers.
@@ -402,7 +402,6 @@ Common:
 - `starters?: ConversationStarterProps[]`, `starterVariant?: "short" | "long"`.
 
 Routing and scroll:
-
 - `path?` / `defaultPath?` / `onNavigate?`: pass `onNavigate` for controlled nav.
 - `scrollVariant?: "always" | "user-message-anchor"` (default `user-message-anchor`).
 - `scrollOnLoad?: boolean` (default `true`).
@@ -427,7 +426,7 @@ fetchLLM({ url, streamAdapter, messageFormat?, headers?, fetch? }): ChatLLM;
 Stream adapters (all factories, call with `()`) and the message format each pairs with:
 
 | Adapter                         | Wire format                            | Message format                    |
-| ------------------------------- | -------------------------------------- | --------------------------------- |
+|---|---|---|
 | `agUIAdapter()`                 | AG-UI SSE (see AG-UI events)           | `identityMessageFormat` (default) |
 | `openAIAdapter()`               | OpenAI Chat Completions SSE            | `openAIMessageFormat`             |
 | `openAIReadableStreamAdapter()` | OpenAI SDK `toReadableStream()` NDJSON | `openAIMessageFormat`             |
@@ -444,10 +443,7 @@ messages back. `identityMessageFormat` passes `Message[]` through unchanged.
 `artifact` channel.
 
 ```ts
-interface ChatStorage {
-  thread: ThreadStorage;
-  artifact?: ArtifactStorage;
-}
+interface ChatStorage { thread: ThreadStorage; artifact?: ArtifactStorage; }
 
 interface ThreadStorage {
   listThreads(cursor?: string): Promise<{ threads: Thread[]; nextCursor?: string }>;
@@ -483,7 +479,7 @@ type Message =
 `thread` channel against this fixed REST contract (no `artifact` channel):
 
 | Operation     | Method + path                                | Body                                       | Returns                    |
-| ------------- | -------------------------------------------- | ------------------------------------------ | -------------------------- |
+|---|---|---|---|
 | List threads  | `GET {baseUrl}/get` (`?cursor=` to paginate) | none                                       | `{ threads, nextCursor? }` |
 | Create thread | `POST {baseUrl}/create`                      | `{ messages: [...] }` (first user message) | the new `Thread`           |
 | Get messages  | `GET {baseUrl}/get/{threadId}`               | none                                       | `Message[]`                |
@@ -618,8 +614,7 @@ interface PromptOptions {
   examples?: string[]; // static/layout patterns
   toolExamples?: string[]; // shown when tools present
   tools?: (string | ToolSpec)[];
-  editMode?: boolean;
-  inlineMode?: boolean;
+  editMode?: boolean; inlineMode?: boolean;
   toolCalls?: boolean; // default true when tools provided
   bindings?: boolean; // $variables/@Set/@Reset; default true if toolCalls
 }
@@ -673,7 +668,6 @@ const reportRenderer = defineArtifactRenderer({
 ```
 
 Parser contract (two paths, same renderer):
-
 - **Tool-call path:** `{ args, response }` exactly as the backend emitted them.
   `args` is a partial JSON string while the LLM streams; `response` is `null`
   until the tool result arrives (`isStreaming` is `true` until then). The SDK does
@@ -778,14 +772,8 @@ export async function POST(req: Request) {
     const msg = res.choices[0].message;
     if (!msg.tool_calls?.length) {
       // No more tool calls: stream the final answer back to the client.
-      const final = await openai.chat.completions.create({
-        model: "gpt-5",
-        messages: convo,
-        stream: true,
-      });
-      return new Response(final.toReadableStream(), {
-        headers: { "Content-Type": "application/x-ndjson" },
-      });
+      const final = await openai.chat.completions.create({ model: "gpt-5", messages: convo, stream: true });
+      return new Response(final.toReadableStream(), { headers: { "Content-Type": "application/x-ndjson" } });
     }
     convo.push(msg);
     for (const call of msg.tool_calls) {
@@ -823,9 +811,7 @@ Primitives: `SidebarItem`, `SidebarContent`, `SidebarSeparator`, `NewChatButton`
   <AgentInterface.Sidebar>
     <AgentInterface.SidebarHeader agentName="Acme" />
     <AgentInterface.NewChatButton />
-    <AgentInterface.SidebarItem icon={<HomeIcon />} path="/home">
-      Home
-    </AgentInterface.SidebarItem>
+    <AgentInterface.SidebarItem icon={<HomeIcon />} path="/home">Home</AgentInterface.SidebarItem>
     <AgentInterface.SidebarSeparator />
     <AgentInterface.ThreadList />
   </AgentInterface.Sidebar>
@@ -859,7 +845,7 @@ Primitives: `SidebarItem`, `SidebarContent`, `SidebarSeparator`, `NewChatButton`
   llm={llm}
   starters={[{ displayText: "Summarize", prompt: "Summarize my latest report.", icon: <Bulb /> }]}
   starterVariant="long" // "short" pills | "long" vertical list
-/>
+/>;
 ```
 
 Each starter is `{ displayText, prompt, icon? }`. Clicking one sends `prompt` as a
@@ -871,10 +857,7 @@ user message. Starters set on `AgentInterface` flow into Welcome and Composer; p
 ```tsx
 import { AgentInterface, type AssistantMessage } from "@openuidev/react-ui";
 
-function CustomAssistantMessage({
-  message,
-  isStreaming,
-}: {
+function CustomAssistantMessage({ message, isStreaming }: {
   message: AssistantMessage;
   isStreaming: boolean;
 }) {
@@ -894,8 +877,8 @@ All import from `@openuidev/react-ui`. Call only inside `<AgentInterface>` (a
 renderer's `preview`/`actual`, slot children, message components, and `Route`
 children are all inside the tree).
 
-| Hook                                                  | Returns                                                                                                                                                                    |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hook | Returns |
+|---|---|
 | `useNav()`                                            | `{ path: string \| undefined; navigate(next): void }`                                                                                                                      |
 | `useThread(selector?)`                                | `{ messages, isRunning, isLoadingMessages, threadError, executingToolCallIds, processMessage, appendMessages, updateMessage, setMessages, deleteMessage, cancelMessage }`  |
 | `useThreadList(selector?)`                            | `{ threads, isLoadingThreads, selectedThreadId, hasMoreThreads, loadThreads, loadMoreThreads, switchToNewThread, createThread, selectThread, updateThread, deleteThread }` |
