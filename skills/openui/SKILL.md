@@ -21,19 +21,19 @@ Do not use this skill for general React UI questions, generic design system advi
 
 ## Current Package Map
 
-| Package | Use for |
-| --- | --- |
-| `@openuidev/lang-core` | Framework-agnostic parser, streaming parser, prompt generation, runtime evaluation, `Query`/`Mutation`, stores, bindings, JSON schema/types |
-| `@openuidev/react-lang` | React `defineComponent`, `createLibrary`, `<Renderer />`, hooks, parser/prompt re-exports |
-| `@openuidev/vue-lang` | Vue 3 `defineComponent`, `createLibrary`, `<Renderer />`, composables, parser re-exports |
-| `@openuidev/svelte-lang` | Svelte 5 `defineComponent`, `createLibrary`, `<Renderer />`, context helpers, parser re-exports |
-| `@openuidev/react-ui` | OpenUI's default React component libraries (`openuiLibrary`, `openuiChatLibrary`), `AgentInterface`, chat layouts, standalone UI primitives, styles, theming, and re-exports of `@openuidev/react-headless` APIs |
-| `@openuidev/react-headless` | Bring-your-own React chat state, hooks, storage/LLM adapter primitives, streaming adapters, message converters, and artifact primitives without OpenUI's visual components |
-| `@openuidev/react-email` | React Email component library and prompt options for generated email |
-| `@openuidev/browser-bundle` | CDN/iframe/no-build React renderer bundle exposed as `window.__OpenUI` |
-| `@openuidev/cli` | `openui create` scaffolding and `openui generate` prompt/schema generation from a library export |
-| `@openuidev/thesys` | Version-sensitive client-side OpenUI Cloud helpers such as `useOpenuiCloudStorage()`, Cloud component sets, and Cloud artifact components/renderers/categories; verify current exports |
-| `@openuidev/thesys-server` | Version-sensitive server-side OpenUI Cloud helpers such as `artifactTool` and `createResponsesInstructions` for Cloud-backed `/api/chat` routes |
+| Package                     | Use for                                                                                                                                                                                                          |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@openuidev/lang-core`      | Framework-agnostic parser, streaming parser, prompt generation, runtime evaluation, `Query`/`Mutation`, stores, bindings, JSON schema/types                                                                      |
+| `@openuidev/react-lang`     | React `defineComponent`, `createLibrary`, `<Renderer />`, hooks, parser/prompt re-exports                                                                                                                        |
+| `@openuidev/vue-lang`       | Vue 3 `defineComponent`, `createLibrary`, `<Renderer />`, composables, parser re-exports                                                                                                                         |
+| `@openuidev/svelte-lang`    | Svelte 5 `defineComponent`, `createLibrary`, `<Renderer />`, context helpers, parser re-exports                                                                                                                  |
+| `@openuidev/react-ui`       | OpenUI's default React component libraries (`openuiLibrary`, `openuiChatLibrary`), `AgentInterface`, chat layouts, standalone UI primitives, styles, theming, and re-exports of `@openuidev/react-headless` APIs |
+| `@openuidev/react-headless` | Bring-your-own React chat state, hooks, storage/LLM adapter primitives, streaming adapters, message converters, and artifact primitives without OpenUI's visual components                                       |
+| `@openuidev/react-email`    | React Email component library and prompt options for generated email                                                                                                                                             |
+| `@openuidev/browser-bundle` | CDN/iframe/no-build React renderer bundle exposed as `window.__OpenUI`                                                                                                                                           |
+| `@openuidev/cli`            | `openui create` scaffolding and `openui generate` prompt/schema generation from a library export                                                                                                                 |
+| `@openuidev/thesys`         | Version-sensitive client-side OpenUI Cloud helpers such as `useOpenuiCloudStorage()`, Cloud component sets, and Cloud artifact components/renderers/categories; verify current exports                           |
+| `@openuidev/thesys-server`  | Version-sensitive server-side OpenUI Cloud helpers such as `artifactTool` and `createResponsesInstructions` for Cloud-backed `/api/chat` routes                                                                  |
 
 Choose the package for the target runtime. For backend-only parsing or prompt/schema generation, prefer `@openuidev/lang-core` or the CLI instead of pulling in a UI framework.
 
@@ -52,10 +52,10 @@ Inspect the target project's framework and router, package manifest and lockfile
 
 Choose the matching path:
 
-| Starting point and goal | Required runbook |
-| --- | --- |
-| Existing React app, add managed Cloud chat | Read [references/cloud-integration.md](references/cloud-integration.md) completely before editing |
-| Existing non-React app, add managed Cloud chat | Read [references/cloud-integration.md](references/cloud-integration.md); require a current first-party client/runtime or report the verified React-only boundary |
+| Starting point and goal                                                   | Required runbook                                                                                                                                                          |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Existing React app, add managed Cloud chat                                | Read [references/cloud-integration.md](references/cloud-integration.md) completely before editing                                                                         |
+| Existing non-React app, add managed Cloud chat                            | Read [references/cloud-integration.md](references/cloud-integration.md); require a current first-party client/runtime or report the verified React-only boundary          |
 | Existing self-hosted/open-source app, replace or supplement it with Cloud | Read both [references/cloud-migration.md](references/cloud-migration.md) and [references/cloud-integration.md](references/cloud-integration.md) completely before editing |
 
 If “migrate” does not establish whether Cloud should replace the self-hosted path or run beside it, infer the intent from the project and request. Ask only when the choice remains material and ambiguous; never silently delete a working backend. Treat code migration and historical-data import as separate tasks, and do not claim a data migration without a verified first-party import API.

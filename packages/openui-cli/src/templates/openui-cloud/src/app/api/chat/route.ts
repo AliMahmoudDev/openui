@@ -83,10 +83,7 @@ export async function POST(req: Request) {
       );
     }
 
-    return Response.json(
-      { error: { message: "Cloud request failed" } },
-      { status: 502 },
-    );
+    return Response.json({ error: { message: "Cloud request failed" } }, { status: 502 });
   }
 
   // Re-emit each SDK event as SSE for the browser adapter.
@@ -109,9 +106,7 @@ export async function POST(req: Request) {
           ? getBillingCreditsErrorMessage()
           : "Cloud stream failed";
         controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({ type: "error", message: clientMessage })}\n\n`,
-          ),
+          encoder.encode(`data: ${JSON.stringify({ type: "error", message: clientMessage })}\n\n`),
         );
       } finally {
         controller.close();
